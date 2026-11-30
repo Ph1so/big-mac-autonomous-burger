@@ -122,7 +122,9 @@ class BehaviorTreeNode(Node):
         self.current_mode = mode
         # ================ TBD ================
         # complete the publisher node that publishes String type message for the 'mode' variable
-        self.mode_pub = self.create_publisher(String, "/mode", 10)
+        msg = String()
+        msg.data = mode
+        self.mode_pub.publish(msg)
         #================ TBD end ================
         self.get_logger().info(f"[BT] behavior_mode = {mode}")
 
@@ -155,7 +157,7 @@ class BehaviorTreeNode(Node):
         behavior_selector.add_children([uturn_seq, track_act])
 
         # -------- Top (SystemDone vs Behavior) --------
-        root = py_trees.composites.Sequence("Root", memory=False)
+        root = py_trees.composites.Selector("Root", memory=False)
         root.add_children([sys_seq, behavior_selector])
 
         #================ TBD END ================
