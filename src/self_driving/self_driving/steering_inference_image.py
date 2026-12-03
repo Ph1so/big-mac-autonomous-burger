@@ -57,8 +57,11 @@ class SteeringNode(Node):
             durability=QoSDurabilityPolicy.VOLATILE,
         )
         self.bridge = CvBridge()
-        self.sub = ........ # create a subscriber that subscribes to /image/compressed topic
-        self.pub = ......... # create a publisher that publishes to /cmd_vel topic
+
+        #CHECK THAT THIS IS THE RIGHT TOPIC THE CAMERA SUBSCRIBES TO
+        self.sub = self.create_subscription(
+            CompressedImage, '/image_raw/compressed', self.image_callback, qos) # create a subscriber that subscribes to /image/compressed topic
+        self.pub = self.create_publisher(Twist, '/cmd_vel', 10) # create a publisher that publishes to /cmd_vel topic
 
         # ---- Timer-driven publisher ----
         self.latest_omega = 0.0
@@ -66,10 +69,12 @@ class SteeringNode(Node):
 
         # ---- Preprocessing (matches training) ----
         self.tf = T.Compose([
-            # TODO: Convert the image (NumPy array) to PIL Image,
-            # TODO: Crop the top 20% of the image (use a lambda)
-            # TODO: Resize and center crop to 224×224 for ResNet
-            # TODO: Convert to a normalized tensor
+            T.ToPILImage(),  # Convert the NumPy image to a PIL image.
+            T.Lambda(lambda im: im.crop((0, int(0.2 * im.height), im.width, im.height))),
+            T.Resize(224),
+            T.CenterCrop(224),
+            T.ToTensor(),
+            T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
         ])
 
         # ---- Runtime smoothing ----
@@ -107,12 +112,12 @@ class SteeringNode(Node):
             
             # TODO: Decode the incoming compressed image into a CV2 image
             np_arr = np.frombuffer(msg.data, np.uint8)
-            cv_image = .....
+            cv_image = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
             if cv_image is None:
                 continue
 
             # TODO: Preprocess the image into a PyTorch tensor
-            img_tensor = .....
+            img_tensor = self.tf(cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)).unsqueeze(0)
 
             # Inference
             with torch.inference_mode():
@@ -133,10 +138,10 @@ class SteeringNode(Node):
     # ---------------------------------------------------
     def publish_cmd(self):
         """Timer callback: publish latest steering command at fixed rate."""
-        # TODO: Create a new Twist message
-        # TODO: Set the forward linear velocity (x-axis)
-        # TODO: Set the angular velocity for steering (z-axis)
-        # TODO: Publish the velocity command
+        msg = Twist() # TODO: Create a new Twist message
+        msg.linear.x = self.linear_vel # TODO: Set the forward linear velocity (x-axis)
+        msg.angular.z = self.latest_omega # TODO: Set the angular velocity for steering (z-axis)
+        self.pub.publish(msg) # TODO: Publish the velocity command
 
 
 # -------------------------------------------------------

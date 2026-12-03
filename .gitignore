@@ -13,3 +13,6 @@ __pycache__/
 # ROS debugging output
 frames_*.gv
 frames_*.pdf
+
+venv/
+data/

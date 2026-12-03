@@ -1,11 +1,11 @@
 <launch>
   <node
     pkg="self_driving"
-    exec="steering_image"
-    name="steering_image"
+    exec="steering_image_bt"
+    name="steering_image_bt"
     output="screen">
     
-    <param name="model_path" value="path/to/ckpt_best.pt"/> <!--Give path to your model-->
+    <param name="model_path" value="$(env HOME)/ros2_ws/src/model_generation/ckpt_best.pt"/> <!--Give path to your model-->
     <param name="device" value="cpu"/>
     <param name="linear_vel" value="0.01"/>
     <param name="flip_sign" value="False"/>

@@ -29,12 +29,12 @@ class ImageOnlySteerNet(nn.Module):
         # TODO 1: Load a pretrained ResNet-18 model.
         # If 'pretrained' is True, use ImageNet weights; otherwise, load random weights.
         if pretrained:
-            weights = ---- # fill here
+            weights = models.ResNet18_Weights.DEFAULT # fill here
         else:
             weights = None
-            
+
         # TODO 2: Initialize the ResNet-18 backbone with the chosen weights.
-        self.backbone = ---- # fill here
+        self.backbone = models.resnet18(weights = weights) # fill here
 
         in_feats = self.backbone.fc.in_features
         self.backbone.fc = nn.Identity()
@@ -50,8 +50,13 @@ class ImageOnlySteerNet(nn.Module):
         # Do not provide any activation at the end
         # Use Linear layer with RelU activation
         # Add a Dropout layer for regularization to reduce overfitting on small datasets.
+        
         self.head = nn.Sequential(
             # Develop your model here
+            nn.Linear(in_feats, hidden),
+            nn.ReLU(),
+            nn.Dropout(dropout),
+            nn.Linear(hidden, out_len)
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:

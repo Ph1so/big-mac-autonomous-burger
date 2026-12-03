@@ -23,6 +23,8 @@ setup(
     entry_points={
         'console_scripts': [
             'steering_image = self_driving.steering_inference_image:main',
-        ],
+       	    'steering_image_bt = self_driving.steering_inference_image_bt:main',
+	    'bt_node = self_driving.bt_node:main',
+	],
     },
 )

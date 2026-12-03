@@ -69,7 +69,7 @@ def read_bag_messages(bag_path, wanted_topics):
       type_map: dict(topic -> ROS msg type string)
       storage_id: storage backend used by rosbag2 (e.g., 'sqlite3')
     """
-    storage_options = rosbag2_py.StorageOptions(uri=str(bag_path), storage_id='')  # '' = auto-detect (mcap or sqlite3)
+    storage_options = rosbag2_py.StorageOptions(uri=str(bag_path), storage_id='sqlite3')
     converter_options = rosbag2_py.ConverterOptions('', '')
     reader = rosbag2_py.SequentialReader()
     reader.open(storage_options, converter_options)
@@ -151,12 +151,12 @@ def build_index(images, cmds, out_dir,
                 max_next_gap_s=0.20):
     """
     Build dataset entries using:
-    history = [ω_{i-2}, ω_{i-1}, ω_i] where t_i <= t_img < t_{i+1}
-    label   = ω_{i+1}
+      history = [ω_{i-2}, ω_{i-1}, ω_i] where t_i <= t_img < t_{i+1}
+      label   = ω_{i+1}
     Filters:
-    - nearest gap (|t_img - t_i|) <= max_nearest_gap_s
-    - oldest span (t_img - t_{i-2}) <= max_oldest_span_s
-    - next gap (t_{i+1} - t_img) <= max_next_gap_s
+      - nearest gap (|t_img - t_i|) <= max_nearest_gap_s
+      - oldest span (t_img - t_{i-2}) <= max_oldest_span_s
+      - next gap (t_{i+1} - t_img) <= max_next_gap_s
     Saves images (PNG) if not present.
     """
     cmd_times = np.array([c["t_bag_ns"] for c in cmds], dtype=np.int64)
@@ -258,12 +258,11 @@ def main():
     # --- Print bag info and wait for confirmation ---
     print_bag_info(bag_path, streams, type_map, args.image_topic, args.cmd_topic)
 
-    # /cmd_vel (geometry_msgs/Twist or TwistStamped)
+    # /cmd_vel (geometry_msgs/Twist)
     cmd_msgs = []
     for (t_ns, m) in streams[args.cmd_topic]:
-        tw = m.twist if hasattr(m, "twist") else m
-        omega = float(tw.angular.z)
-        vx = float(tw.linear.x)
+        omega = float(m.angular.z)
+        vx = float(m.linear.x)
         cmd_msgs.append({
             "t_bag_ns": t_ns,
             "omega": omega,
