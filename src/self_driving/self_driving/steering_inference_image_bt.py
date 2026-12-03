@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import rclpy
 from rclpy.node import Node
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import Twist, TwistStamped
 from sensor_msgs.msg import CompressedImage
 from cv_bridge import CvBridge
 import cv2
@@ -68,7 +68,7 @@ class SteeringNode(Node):
         # ================== TBD ============================
         #CHECK: check to make sure its image_raw vs image -> code says image but handout says image_raw
         self.sub = self.create_subscription(CompressedImage, "/image_raw/compressed", self.image_callback, qos) # create a subscriber that subscribes to /image/compressed topic
-        self.pub = self.create_publisher(Twist, "/cmd_vel", 10) # create a publisher that publishes to /cmd_vel topic
+        self.pub = self.create_publisher(TwistStamped, "/cmd_vel", 10) # create a publisher that publishes to /cmd_vel topic
         # ================== TBD END ============================
 
         # ---- Behavior mode from BT (track / uturn / idle) ----
@@ -209,7 +209,11 @@ class SteeringNode(Node):
             twist.angular.z = 0.0
 
 
-        self.pub.publish(twist)
+        # turtlebot3_node (jazzy) expects TwistStamped
+        msg = TwistStamped()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.twist = twist
+        self.pub.publish(msg)
 
 
 def main():
