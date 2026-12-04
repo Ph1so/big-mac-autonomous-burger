@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#!/usr/bin/env python3
 """
 Extract 3-history + next-label steering dataset from a ROS 2 bag.
 
@@ -69,7 +70,7 @@ def read_bag_messages(bag_path, wanted_topics):
       type_map: dict(topic -> ROS msg type string)
       storage_id: storage backend used by rosbag2 (e.g., 'sqlite3')
     """
-    storage_options = rosbag2_py.StorageOptions(uri=str(bag_path), storage_id='sqlite3')
+    storage_options = rosbag2_py.StorageOptions(uri=str(bag_path), storage_id='')
     converter_options = rosbag2_py.ConverterOptions('', '')
     reader = rosbag2_py.SequentialReader()
     reader.open(storage_options, converter_options)
@@ -261,8 +262,9 @@ def main():
     # /cmd_vel (geometry_msgs/Twist)
     cmd_msgs = []
     for (t_ns, m) in streams[args.cmd_topic]:
-        omega = float(m.angular.z)
-        vx = float(m.linear.x)
+        tw = m.twist if hasattr(m, "twist") else m   # TwistStamped or Twist
+        omega = float(tw.angular.z)
+        vx = float(tw.linear.x)
         cmd_msgs.append({
             "t_bag_ns": t_ns,
             "omega": omega,

@@ -16,3 +16,4 @@ frames_*.pdf
 
 venv/
 data/
+data_old/

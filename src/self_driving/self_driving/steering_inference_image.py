@@ -15,9 +15,12 @@ from self_driving.model import ImageOnlySteerNet
 import time
 
 
+
+
 class SteeringNode(Node):
     def __init__(self):
         super().__init__('steering_inference_node')
+
 
         # ---- Parameters ----
         self.declare_parameter('device', 'cpu')
@@ -26,6 +29,7 @@ class SteeringNode(Node):
         self.declare_parameter('rate_hz', 5.0)
         self.declare_parameter('flip_sign', False)
 
+
         self.device = torch.device(
             self.get_parameter('device').get_parameter_value().string_value
         )
@@ -33,6 +37,7 @@ class SteeringNode(Node):
         self.linear_vel = float(self.get_parameter('linear_vel').get_parameter_value().double_value)
         self.rate_hz = float(self.get_parameter('rate_hz').get_parameter_value().double_value)
         self.flip_sign = bool(self.get_parameter('flip_sign').get_parameter_value().bool_value)
+
 
         # ---- Load model ----
         self.get_logger().info(f"Loading ImageOnlySteerNet from {model_path} on {self.device}")
@@ -43,11 +48,13 @@ class SteeringNode(Node):
         if self.flip_sign:
             self.omega_sign *= -1.0
 
+
         self.model = ImageOnlySteerNet(out_len=1, pretrained=False).to(self.device)
         state_dict = ckpt["model_state"] if "model_state" in ckpt else ckpt
         self.model.load_state_dict(state_dict, strict=False)
         self.model.eval()
         self.get_logger().info("Model loaded and ready for inference.")
+
 
         # ---- ROS Interfaces ----
         qos = QoSProfile(
@@ -57,36 +64,49 @@ class SteeringNode(Node):
             durability=QoSDurabilityPolicy.VOLATILE,
         )
         self.bridge = CvBridge()
+        # The camera node publishes /image_raw/compressed (the topic recorded for training)
+        self.sub = self.create_subscription(CompressedImage, '/image_raw/compressed', self.image_callback, qos)
+        self.pub = self.create_publisher(Twist, '/cmd_vel', 10)
 
-        #CHECK THAT THIS IS THE RIGHT TOPIC THE CAMERA SUBSCRIBES TO
-        self.sub = self.create_subscription(
-            CompressedImage, '/image_raw/compressed', self.image_callback, qos) # create a subscriber that subscribes to /image/compressed topic
-        self.pub = self.create_publisher(Twist, '/cmd_vel', 10) # create a publisher that publishes to /cmd_vel topic
 
         # ---- Timer-driven publisher ----
         self.latest_omega = 0.0
         self.timer = self.create_timer(1.0 / self.rate_hz, self.publish_cmd)
 
+
         # ---- Preprocessing (matches training) ----
+        # Course checkpoints (ckpt_best.pt) were trained on a 224x224 center crop, which drops
+        # ~40% of the image width. A checkpoint that stores "input_size" = (H, W) was trained on
+        # the WHOLE width (the sim model, scripts/export_hw11_ckpt.py): resize to exactly that.
+        input_size = ckpt.get("input_size")
+        resize = [T.Resize(tuple(input_size))] if input_size else [T.Resize(224), T.CenterCrop(224)]
+        self.get_logger().info(f"Network input: {tuple(input_size) if input_size else '224x224 center crop'}")
         self.tf = T.Compose([
-            T.ToPILImage(),  # Convert the NumPy image to a PIL image.
-            T.Lambda(lambda im: im.crop((0, int(0.2 * im.height), im.width, im.height))),
-            T.Resize(224),
-            T.CenterCrop(224),
+            # TODO: Convert the image (NumPy array) to PIL Image,
+            T.Lambda(lambda a: Image.fromarray(a)),          # expects RGB uint8 (H, W, 3)
+            # TODO: Crop the top 20% of the image (use a lambda)
+            T.Lambda(lambda im: im.crop((0, int(im.height * 0.2), im.width, im.height))),
+            # TODO: Resize and center crop to 224×224 for ResNet
+            *resize,
+            # TODO: Convert to a normalized tensor
             T.ToTensor(),
-            T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+            T.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
         ])
+
 
         # ---- Runtime smoothing ----
         self.omega_f = 0.0
         self.omega_prev = 0.0
+
 
         # ---- Frame queue + background thread ----
         self.frame_q = queue.Queue(maxsize=1)
         self.worker = threading.Thread(target=self.worker_loop, daemon=True)
         self.worker.start()
 
+
         self.get_logger().info(f"Ready — publishing /cmd_vel at {self.rate_hz:.1f} Hz")
+
 
     # ---------------------------------------------------
     def image_callback(self, msg: CompressedImage):
@@ -101,6 +121,7 @@ class SteeringNode(Node):
         except queue.Full:
             pass
 
+
     # ---------------------------------------------------
     def worker_loop(self):
         """Background thread: runs inference on latest frame."""
@@ -112,12 +133,16 @@ class SteeringNode(Node):
             
             # TODO: Decode the incoming compressed image into a CV2 image
             np_arr = np.frombuffer(msg.data, np.uint8)
-            cv_image = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+            cv_image = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)    # BGR
             if cv_image is None:
                 continue
 
+
             # TODO: Preprocess the image into a PyTorch tensor
-            img_tensor = self.tf(cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)).unsqueeze(0)
+            # Training images were saved with cv2.imwrite and loaded with PIL, i.e. RGB
+            rgb = cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)
+            img_tensor = self.tf(rgb).unsqueeze(0).to(self.device)   # [1, 3, 224, 224]
+
 
             # Inference
             with torch.inference_mode():
@@ -125,9 +150,11 @@ class SteeringNode(Node):
                 y_raw = y_std * self.sigma + self.mu
                 omega = float(self.omega_sign * y_raw.item())
 
+
             omega_cmd = omega
             # Optional gain scaling (tunable)
             self.latest_omega = float(1.2* omega_cmd)
+
 
             now = time.time()
             if not hasattr(self, "_last_log_t") or now - self._last_log_t > 1.0:
@@ -135,17 +162,26 @@ class SteeringNode(Node):
                 self.get_logger().info(f"ω_cmd={omega_cmd:+.3f} rad/s  (raw={omega:+.3f})")
 
 
+
+
     # ---------------------------------------------------
     def publish_cmd(self):
         """Timer callback: publish latest steering command at fixed rate."""
-        msg = Twist() # TODO: Create a new Twist message
-        msg.linear.x = self.linear_vel # TODO: Set the forward linear velocity (x-axis)
-        msg.angular.z = self.latest_omega # TODO: Set the angular velocity for steering (z-axis)
-        self.pub.publish(msg) # TODO: Publish the velocity command
+        # TODO: Create a new Twist message
+        msg = Twist()
+        # TODO: Set the forward linear velocity (x-axis)
+        msg.linear.x = self.linear_vel
+        # TODO: Set the angular velocity for steering (z-axis)
+        msg.angular.z = self.latest_omega
+        # TODO: Publish the velocity command
+        self.pub.publish(msg)
+
+
 
 
 # -------------------------------------------------------
 from rclpy.executors import MultiThreadedExecutor
+
 
 def main():
     rclpy.init()
@@ -160,6 +196,6 @@ def main():
         node.destroy_node()
         rclpy.shutdown()
 
+
 if __name__ == '__main__':
     main()
-
